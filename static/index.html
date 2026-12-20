@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FastPlate OCR · License plate reader</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7fa;color:#181e2b;font:16px Arial,sans-serif}
+header{background:white;border-bottom:1px solid #e4e6eb}
+nav,nav a,.brand,button,footer,.actions{display:flex;align-items:center;gap:9px}
+nav{max-width:1170px;height:74px;margin:auto;padding:0 5%;justify-content:space-between}
+.brand{font-size:21px;font-weight:750;letter-spacing:-.8px}
+.brand span{color:#e75020;margin-left:-4px}
+nav a{font-size:14px;color:#434958;text-decoration:none;font-weight:600}
+nav a:hover{color:#c44216}
+main{margin:clamp(38px,7vh,80px) auto 30px;width:min(740px,92%);text-align:center}
+h1{font-size:clamp(32px,5vw,46px);letter-spacing:-1.9px;margin:0 0 12px}
+p{color:#606979;margin:0;line-height:1.5}
+article{margin-top:32px;border:1px solid #e0e3ea;background:white;padding:26px;border-radius:22px;box-shadow:0 9px 28px #24325009,0 2px 5px #24325004}
+#zone{border:2px dashed #ccd1dc;border-radius:14px;background:#fafbfc;min-height:313px;display:grid;place-items:center;padding:24px 12px}
+#zone.over,#zone:has(#empty:not([hidden])):hover{border-color:#f77d49;background:#fff9f5;cursor:pointer}
+h2{font-size:21px;letter-spacing:-.55px;margin:12px 0 7px}
+small,footer{font-size:13px;color:#687181}
+button{cursor:pointer;background:none;border:none;font:600 15px Arial;color:inherit;justify-content:center}
+.primary{border-radius:10px;background:#df4916;color:white;padding:14px 24px;margin:22px auto 0;box-shadow:0 2px 4px #932b131f}
+.primary:hover{background:#c73b0c}
+details{text-align:left;margin-top:18px;font-size:14px}
+summary{cursor:pointer;font-weight:600}
+details p{margin:10px 0}
+#edges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+input[type=range]{display:block;width:100%;accent-color:#df4916}
+#clear{font-size:14px;color:#ba3c10;padding:12px 0 0}
+h3{text-align:left;font-size:15px;margin:26px 0 14px}
+.samples{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.samples button{background:#f4f5f8;border:1px solid #e5e7ec;border-radius:11px;padding:22px 12%}
+.samples button:hover{border-color:coral;background:#fff8f4}
+.samples img{width:100%;border:2px solid #232832;border-radius:5px;box-shadow:0 2px 3px #1921312b}
+.samples button:last-child img{border-color:#486385}
+footer{justify-content:center;flex-wrap:wrap;margin:23px auto;gap:7px}
+#frame{position:relative;display:inline-block;max-width:100%;overflow:hidden;border-radius:7px}
+#mask{position:absolute;box-shadow:0 0 0 100vw #101827bb;outline:2px solid #ff762b}
+#frame{touch-action:none;user-select:none;cursor:crosshair}
+.symbol{position:absolute;pointer-events:none;background:repeating-linear-gradient(45deg,#182233c9 0 5px,#354459cc 5px 10px);box-shadow:inset 0 0 0 2px white}
+#tools{font-size:14px;margin:8px auto 15px}
+#tools button{font-size:14px;color:#ba3c10;padding:7px}
+#tools label{display:block;margin-top:5px;color:#434958}
+#detected{position:absolute;pointer-events:none;box-shadow:inset 0 0 0 2px #009764,0 0 0 100vw #10182788}
+#detected.flag{background:#18223399;box-shadow:inset 0 0 0 2px #ff762b}
+.auto{display:block;text-align:left;font-size:14px;margin:18px 0 0;font-weight:600}
+.auto input{accent-color:#df4916;vertical-align:middle}
+#preview{display:block;max-height:235px;max-width:100%;border-radius:7px}
+#result{min-width:0;width:100%}
+output{display:block;font:bold 30px monospace;letter-spacing:2px;margin:12px auto;overflow-wrap:anywhere}
+.actions{justify-content:center;flex-wrap:wrap;margin-top:16px}
+.actions button{margin:0;padding:12px 17px;border-radius:9px;border:1px solid #d9dce4}
+#error{color:#ae3014;margin-top:12px}
+[hidden]{display:none!important}
+@media(max-width:550px){
+article{padding:14px}.samples{gap:6px}.samples button{padding:15px 6%}
+nav{height:62px}main>p{font-size:15px}footer{font-size:12px}
+}
+</style>
+<header><nav>
+<div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+<rect width="36" height="36" rx="10" fill="#ef571f"/>
+<path d="M8 14V9H14M22 9H28V14M28 22V27H22M14 27H8V22M7 18H29" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>FastPlate <span>OCR</span></div>
+<a href="https://github.com/ankandrew/fast-plate-ocr" target="_blank" rel="noopener">GitHub <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13L13 3M4 3H13V12"/></svg></a>
+</nav></header>
+<main>
+<h1>License plate reader</h1>
+<p>Upload a cropped license plate image to extract its text.</p>
+<article>
+<div id="zone">
+<input type="file" hidden id="file" accept="image/jpeg,image/png,image/webp">
+<div id="empty">
+<svg width="148" height="90" viewBox="0 0 148 90" fill="none" aria-hidden="true">
+<rect x="21" y="22" width="106" height="50" rx="8" fill="#e4e7ed" transform="rotate(7 74 45)"/>
+<g transform="rotate(-6 74 45)">
+<rect x="19" y="22" width="110" height="47" rx="6" fill="#ffc359" stroke="#d88724" stroke-width="2"/>
+<rect x="23" y="26" width="102" height="39" rx="4" stroke="#9d5d14"/>
+<text x="74" y="53" fill="#22283a" font-family="monospace" font-weight="bold" font-size="21" text-anchor="middle">ABC 123</text>
+</g>
+<path d="M6 27V10H24M124 10H142V27M142 63V80H124M24 80H6V63" stroke="#ed5824" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+<h2>Drop your image here</h2>
+<small>JPG, PNG or WebP · Up to 10 MB</small>
+<button class="primary" id="choose"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8L12 3L17 8M3 15V20H21V15"/></svg>Choose image</button>
+</div>
+<div id="result" hidden>
+<div id="frame"><img draggable="false" id="preview" alt="Selected plate"><div id="detected" hidden></div><div id="mask" hidden></div></div>
+<div id="tools">
+<p>Drag a box over each flag or logo to ignore it.</p>
+<div id="masked" hidden>
+<div class="actions"><span id="count"></span><button id="undo">Undo</button><button id="remove">Clear boxes</button></div>
+<label><input id="reuse" type="checkbox"> Reuse boxes on the next image</label>
+</div>
+</div>
+<output id="plate"></output><small id="timing"></small>
+<div class="actions"><button id="reset">New image</button><button id="copy" class="primary">Copy text</button></div>
+</div>
+</div>
+<p id="error" role="alert" hidden></p>
+<label class="auto"><input id="auto" type="checkbox" checked> Auto-trim edges to the main letters and numbers</label>
+<details>
+<summary>Adjust reading area <span id="active"></span></summary>
+<p>Auto-trim looks for the main row and skips smaller edge text, including Amharic labels. It also checks for the Ethiopian flag. Only the highlighted area is read. Manual crops and symbol boxes override automatic detection. Crop settings apply to the next image too.</p>
+<div id="edges"></div>
+<button id="clear">Reset to full image</button>
+</details>
+<h3>Try a sample</h3>
+<div class="samples">
+<button><img src="1.png" alt="Read AB12 CDE"></button>
+<button><img src="2.png" alt="Read M 4821 K"></button>
+<button><img src="3.png" alt="Read TX 7294"></button>
+</div>
+</article>
+<footer><svg width="16" height="17" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1L14 3V8Q14 13 8 16Q2 13 2 8V3Z M5 8L7 10L11 6"/></svg>Processed locally <span>·</span> <span id="engine">Checking engine…</span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const zone = $('zone'), file = $('file'), preview = $('preview')
+let revision = 0, selected, timer
+const frame = $('frame')
+let boxes = [], drag = null
+function paintBoxes(extra){
+  frame.querySelectorAll('.symbol').forEach(el => el.remove())
+  for (const [l,t,r,b] of extra ? [...boxes, extra] : boxes){
+    const el = document.createElement('div')
+    el.className = 'symbol'
+    el.style.inset = [t,1000-r,1000-b,l].map(n => n/10+'%').join(' ')
+    frame.append(el)
+  }
+  $('masked').hidden = !boxes.length
+  $('count').textContent = boxes.length + (boxes.length === 1 ? ' box' : ' boxes')
+}
+function point(e){
+  const rect = frame.getBoundingClientRect()
+  const scale = n => Math.max(0, Math.min(1000, Math.round(1000*n)))
+  return [scale((e.clientX-rect.left)/rect.width),scale((e.clientY-rect.top)/rect.height)]
+}
+function bounds(e){
+  const [x,y] = point(e)
+  return [Math.min(x,drag.x),Math.min(y,drag.y),Math.max(x,drag.x),Math.max(y,drag.y)]
+}
+frame.onpointerdown = e => {
+  if (e.button !== 0 || drag) return
+  if (boxes.length >= 8) return showError('Up to eight boxes are supported. Undo one to draw another.')
+  const [x,y] = point(e)
+  drag = {x,y,id:e.pointerId}
+  frame.setPointerCapture(e.pointerId)
+}
+frame.onpointermove = e => {
+  if (drag?.id === e.pointerId) paintBoxes(bounds(e))
+}
+frame.onpointerup = e => {
+  if (drag?.id !== e.pointerId) return
+  const box = bounds(e)
+  drag = null
+  if (box[2]-box[0] >= 5 && box[3]-box[1] >= 5){
+    boxes.push(box)
+    updateArea()
+  }
+  paintBoxes()
+}
+frame.onlostpointercapture = e => {
+  if (drag?.id === e.pointerId){ drag = null; paintBoxes() }
+}
+$('undo').onclick = () => { boxes.pop(); paintBoxes(); updateArea() }
+$('remove').onclick = () => { boxes = []; paintBoxes(); updateArea() }
+const edges = ['Left','Top','Right','Bottom'].map(name => {
+  const label = document.createElement('label')
+  label.innerHTML = name + ' <span>0%</span><input type="range" min="0" max="90" value="0">'
+  $('edges').append(label)
+  const slider = label.querySelector('input')
+  slider.oninput = () => {
+    const opposite = edges[(edges.indexOf(slider)+2)%4]
+    slider.value = Math.min(+slider.value, 95 - opposite.value)
+    updateArea()
+  }
+  return slider
+})
+$('auto').onchange = updateArea
+function updateArea(){
+  $('detected').hidden = true
+  const margins = edges.map(s => {
+    s.previousElementSibling.textContent = s.value + '%'
+    return +s.value
+  })
+  const [left,top,right,bottom] = margins
+  $('mask').style.inset = [top,right,bottom,left].join('% ') + '%'
+  $('mask').hidden = !margins.some(Boolean)
+  $('active').textContent = $('mask').hidden ? '' : '· Cropped'
+  if (!selected) return
+  clearTimeout(timer)
+  const current = ++revision
+  $('copy').hidden = $('error').hidden = true
+  $('plate').textContent = 'Reading…'
+  $('timing').textContent = ''
+  timer = setTimeout(() => recognize(selected, current, margins), 300)
+}
+$('clear').onclick = () => {
+  edges.forEach(s => s.value = 0)
+  updateArea()
+}
+fetch('/api/status').then(r => r.json()).then(data => $('engine').textContent = data.engine)
+  .catch(() => $('engine').textContent = 'Start the local server to use OCR')
+
+function reset(){
+  revision++
+  drag = null
+  if (!$('reuse').checked) boxes = []
+  paintBoxes()
+  selected = null
+  clearTimeout(timer)
+  if (preview.src) URL.revokeObjectURL(preview.src)
+  preview.removeAttribute('src')
+  $('result').hidden = $('error').hidden = true
+  $('empty').hidden = false
+  file.value = ''
+}
+function showError(message){
+  $('error').textContent = message
+  $('error').hidden = false
+}
+async function read(source){
+  reset()
+  const current = revision
+  try {
+    const image = typeof source === 'string' ? await (await fetch(source)).blob() : source
+    if (current !== revision) return
+    if (!image || !['image/jpeg','image/png','image/webp'].includes(image.type) || image.size > 10485760)
+      return showError('Choose a JPG, PNG or WebP up to 10 MB.')
+    preview.src = URL.createObjectURL(image)
+    $('empty').hidden = $('copy').hidden = true
+    $('result').hidden = false
+    selected = image
+    updateArea()
+  } catch {
+    if (current === revision) showError('Could not load the image.')
+  }
+}
+async function recognize(image, current, margins){
+  try {
+    const params = new URLSearchParams({crop:margins.join(','), auto:$('auto').checked ? '1' : '0'})
+    for (const box of boxes) params.append('mask', box.join(','))
+    const response = await fetch('/api/read?' + params, {method:'POST',body:image})
+    const data = await response.json()
+    if (current !== revision) return
+    $('plate').textContent = data.plate || ''
+    if (!response.ok) return showError(data.error)
+    const region = data.serial || data.flag
+    if (region){
+      const [l,t,r,b] = region
+      $('detected').style.inset = [t,100-r,100-b,l].map(n => n+'%').join(' ')
+      $('detected').classList.toggle('flag', !!data.flag)
+      $('detected').hidden = false
+    }
+    const mode = data.serial ? 'Auto-trimmed' : data.flag ? 'Flag masked' :
+      boxes.length || margins.some(Boolean) ? 'Manual selection' : 'Full plate'
+    $('timing').textContent = mode + ' · ' + data.ms + ' ms'
+    $('copy').hidden = false
+    $('copy').textContent = 'Copy text'
+  } catch {
+    if (current !== revision) return
+    reset()
+    showError('Cannot reach OCR. Open this page through the local server.')
+  }
+}
+zone.onclick = e => { if (!$('empty').hidden && (e.target === zone || $('empty').contains(e.target))) file.click() }
+file.onchange = () => { if(file.files.length) read(file.files[0]) }
+zone.ondragover = e => { e.preventDefault(); zone.classList.add('over') }
+zone.ondragleave = () => zone.classList.remove('over')
+zone.ondrop = e => { e.preventDefault(); zone.classList.remove('over'); read(e.dataTransfer.files[0]) }
+$('reset').onclick = reset
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('plate').textContent)
+    $('copy').textContent = 'Copied!'
+  } catch { showError('Select the plate text to copy it manually.') }
+}
+document.querySelectorAll('.samples button').forEach(btn => btn.onclick = () => read(btn.firstElementChild.src))
+</script>
+</html>
