@@ -2,6 +2,7 @@
 
 import cv2
 import numpy as np
+from PIL import Image
 
 
 def _flag(rgb):
@@ -98,3 +99,29 @@ def detect_layout(image):
     row = _text_row(rgb, flag)
     if flag or row:
         return original(flag) if flag else None, original(row) if row else None
+
+
+def find_plate(image):
+    """Cut out and level a light plate inside a looser or tilted photo, or return None."""
+    rgb = np.asarray(image)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[0]
+    contours = []
+    # Higher cut-offs separate a white plate from a mid-toned background.
+    for level_ in (otsu, otsu + 30, otsu + 60):
+        light = (gray > level_).astype('uint8')
+        contours += cv2.findContours(light, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    for contour in sorted(contours, key=cv2.contourArea, reverse=True)[:8]:
+        center, (w, h), angle = cv2.minAreaRect(contour)
+        if w < h:
+            w, h, angle = h, w, angle - 90
+        angle = (angle + 90) % 180 - 90
+        if (h < 20 or not 2 <= w / h <= 7 or abs(angle) > 25
+                or w * h < .08 * gray.size
+                or cv2.contourArea(contour) < .7 * w * h):
+            continue
+        matrix = cv2.getRotationMatrix2D(center, angle, 1)
+        level = cv2.warpAffine(rgb, matrix, image.size, flags=cv2.INTER_CUBIC,
+                               borderMode=cv2.BORDER_REPLICATE)
+        size = (round(w), round(h))
+        return Image.fromarray(cv2.getRectSubPix(level, size, center))

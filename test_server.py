@@ -52,12 +52,16 @@ class Tests(unittest.TestCase):
 
     @patch.object(server, "model", create=True)
     def test_adapter(self, model):
-        model.run.return_value = [SimpleNamespace(plate="AB12CDE")]
+        model.run.return_value = [SimpleNamespace(plate="AB12CDE", char_probs=[.9]*7)]
         status, data = request("/api/read", request("/1.png")[1])
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(data)["plate"], "AB12CDE")
 
-    @patch.object(server, "recognize", return_value="ABC")
+    def test_vote(self):
+        reads = [("A60", [.9, .6, .9]), ("A00", [.9, .9, .9]), ("A00", [.9, .9, .9])]
+        self.assertEqual(server.vote(reads), ("A00", .6))
+
+    @patch.object(server, "recognize", return_value=("ABC", .9))
     def test_crop_before_ocr(self, recognize):
         image = request("/1.png")[1]
         self.assertEqual(request("/api/read?crop=25,10,25,15", image)[0], 200)
@@ -66,7 +70,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(request("/api/read?crop=" + invalid, image)[0], 400)
         recognize.assert_called_once()
 
-    @patch.object(server, "recognize", return_value="ABC")
+    @patch.object(server, "recognize", return_value=("ABC", .9))
     def test_symbols_before_crop(self, recognize):
         image = server.Image.new("RGB", (200, 100), "gold")
         image.paste("navy", (40, 20, 60, 80))
@@ -82,7 +86,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(request("/api/read?mask=" + invalid, buf.getvalue())[0], 400)
         recognize.assert_called_once()
 
-    @patch.object(server, "recognize", return_value="03602")
+    @patch.object(server, "recognize", return_value=("03602", .9))
     def test_auto_selection_and_manual_override(self, recognize):
         image = server.Image.new("RGB", (300, 100), "white")
         for i, color in enumerate(["green", "yellow", "red"]):

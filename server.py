@@ -10,18 +10,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-from PIL import Image, ImageOps, ImageStat
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 try:
-    from plate_layout import detect_layout
+    from plate_layout import detect_layout, find_plate
 except ModuleNotFoundError as exc:
     if exc.name not in ("cv2", "numpy"):
         raise
-    detect_layout = None
+    detect_layout = find_plate = None
 
 STATIC = Path(__file__).parent / "static"
 MODEL = "cct-s-v2-global-model"
 LIMIT = 10 * 1024 * 1024
+HEIGHT = 250
+# (side margin as a share of width, blur at HEIGHT pixels). The margin keeps tight
+# crops from filling the frame; the blur smooths security print inside characters.
+READS = ((0.25, 3), (0.4, 2), (0.6, 3))
+MIN_CONFIDENCE = 0.8
 
 
 def load_model():
@@ -62,6 +67,13 @@ def auto_prepare(image):
     if detect_layout is None:
         return image, {}
     layout = detect_layout(image)
+    if not layout or not layout[1]:
+        # Loose or tilted photo: isolate the plate, then look for the row again.
+        plate = find_plate(image)
+        found = plate and detect_layout(plate)
+        if found and found[1]:
+            # Coordinates would refer to the levelled plate, so none are returned.
+            return plate.crop(found[1]), {"trimmed": True}
     if not layout:
         return image, {}
     flag, row = layout
@@ -71,7 +83,7 @@ def auto_prepare(image):
         return [round(100*v/size, 2) for v, size in zip(box, (w, h, w, h))]
 
     if row:
-        return image.crop(row), {"serial": percentages(row)}
+        return image.crop(row), {"serial": percentages(row), "trimmed": True}
     # Keep the full registration if no distinct row can be located.
     l, t, r, b = flag
     pad = max(1, h//60)
@@ -80,12 +92,56 @@ def auto_prepare(image):
     return image, {"flag": percentages(box)}
 
 
+def variants(image):
+    """Same plate at one height, with different side margins and smoothing."""
+    width = max(1, round(image.width * HEIGHT / image.height))
+    base = image.resize((width, HEIGHT), Image.Resampling.LANCZOS)
+    result = []
+    for margin, radius in READS:
+        side = round(width * margin)
+        # Stretch the edge pixels outward so the margin matches the plate.
+        padded = Image.new("RGB", (width + 2 * side, HEIGHT + 20))
+        padded.paste(base.crop((0, 0, 1, HEIGHT)).resize((side, HEIGHT)), (0, 10))
+        padded.paste(base.crop((width - 1, 0, width, HEIGHT)).resize((side, HEIGHT)), (width + side, 10))
+        padded.paste(base, (side, 10))
+        padded.paste(padded.crop((0, 10, padded.width, 11)).resize((padded.width, 10)), (0, 0))
+        bottom = padded.crop((0, HEIGHT + 9, padded.width, HEIGHT + 10))
+        padded.paste(bottom.resize((padded.width, 10)), (0, HEIGHT + 10))
+        result.append(padded.filter(ImageFilter.GaussianBlur(radius)))
+    return result
+
+
+def vote(reads):
+    """Pick each character by summed confidence among reads of the likeliest length."""
+    lengths = {}
+    for text, probs in reads:
+        lengths[len(text)] = lengths.get(len(text), 0) + sum(probs) / max(1, len(probs))
+    length = max(lengths, key=lengths.get)
+    plate, confidence = "", []
+    for i in range(length):
+        scores = {}
+        for text, probs in reads:
+            if len(text) == length:
+                scores[text[i]] = scores.get(text[i], 0) + probs[i]
+        char = max(scores, key=scores.get)
+        plate += char
+        # Disagreement between reads lowers the score.
+        confidence.append(scores[char] / len(reads))
+    return plate, round(float(min(confidence, default=0)), 3)
+
+
 def recognize(image):
+    """Return (plate, confidence). Confidence is that of the weakest character."""
     if model is not None:
+        reads = []
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "plate.png"
-            image.save(path)
-            return model.run(str(path))[0].plate
+            for i, variant in enumerate(variants(image)):
+                path = Path(folder) / f"{i}.png"
+                variant.save(path)
+                result = model.run(str(path), return_confidence=True)[0]
+                probs = result.char_probs[:len(result.plate)]
+                reads.append((result.plate, [float(p) for p in probs]))
+        return vote(reads)
 
     data = io.BytesIO()
     image = ImageOps.autocontrast(image.convert("L"))
@@ -96,7 +152,7 @@ def recognize(image):
          "tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"],
         input=data.getvalue(), capture_output=True, check=True, timeout=10,
     )
-    return re.sub("[^A-Z0-9]", "", result.stdout.decode())
+    return re.sub("[^A-Z0-9]", "", result.stdout.decode()), None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -161,12 +217,15 @@ class Handler(BaseHTTPRequestHandler):
         start = time.perf_counter()
         try:
             image, area = auto_prepare(image) if automatic else (image, {})
-            plate = recognize(image)
+            plate, confidence = recognize(image)
         except Exception as exc:
             print(exc, flush=True)
             return self.send({"error": "OCR failed. Try another image."}, status=500)
         if not plate:
             return self.send({"error": "No text found. Try a closer crop of the plate."}, status=422)
+        if confidence is not None:
+            area = {**area, "confidence": confidence, "review": confidence < MIN_CONFIDENCE
+                    or (automatic and not area.get("trimmed"))}
         self.send({**area, "plate": plate, "ms": round((time.perf_counter() - start) * 1000)})
 
 
